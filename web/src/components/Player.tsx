@@ -57,9 +57,12 @@ import {
   FRAME_STEP_SECONDS,
   getRelativeSeekTarget,
   KEYBOARD_SEEK_SECONDS,
+  SYNC_DRIFT_SEC,
 } from "../utils/playback-seek";
 import EditRecordingMetadataModal from "./EditRecordingMetadataModal";
 import { useVideoStream } from "../hooks/useVideoStream";
+import { useVideoLoading } from "../hooks/useVideoLoading";
+import CircularProgress from "@mui/joy/CircularProgress";
 import {
   saveStreamQuality,
   savedStreamQuality,
@@ -179,6 +182,14 @@ export function Player({
     pair && hasRear ? videoHlsUrl(pair.id, "rear") : undefined,
     streamQuality,
     setStreamError,
+  );
+  const frontLoading = useVideoLoading(
+    frontRef,
+    pair && mainChannel ? `${pair.id}/${mainChannel}` : undefined,
+  );
+  const rearLoading = useVideoLoading(
+    rearRef,
+    pair && hasRear ? `${pair.id}/rear` : undefined,
   );
   const frontContainerRef = useRef<HTMLDivElement | null>(null);
   const rearContainerRef = useRef<HTMLDivElement | null>(null);
@@ -828,18 +839,50 @@ export function Player({
     const rear = rearRef.current;
     if (!front || !rear) return;
 
+    // Pauses made only to wait for the other camera, which must not stop
+    // playback as a whole.
+    let holdPauses = 0;
+    let held: HTMLVideoElement | null = null;
+
     const syncTime = () => {
-      // Re-assigning the same time still triggers a seek, which would disturb
+      // Every seek makes a streamed video load again, so only correct a drift
+      // that can be seen; re-assigning the same time would also disturb
       // in-flight clip preview captures of the rear video.
-      if (Math.abs(rear.currentTime - front.currentTime) < 0.01) return;
+      if (held || rear.seeking) return;
+      if (Math.abs(rear.currentTime - front.currentTime) < SYNC_DRIFT_SEC)
+        return;
       rear.currentTime = front.currentTime;
     };
     front.addEventListener("timeupdate", syncTime);
 
+    // While one camera waits for data, hold the other so they stay in step.
+    const holdOther =
+      (waiting: HTMLVideoElement, other: HTMLVideoElement) => () => {
+        if (held || waiting.paused || other.paused) return;
+        held = other;
+        holdPauses++;
+        other.pause();
+      };
+    const releaseHeld = () => {
+      if (!held) return;
+      const other = held;
+      held = null;
+      void other.play().catch(() => undefined);
+    };
+    const frontWaiting = holdOther(front, rear);
+    const rearWaiting = holdOther(rear, front);
+    front.addEventListener("waiting", frontWaiting);
+    rear.addEventListener("waiting", rearWaiting);
+    front.addEventListener("playing", releaseHeld);
+    rear.addEventListener("playing", releaseHeld);
+
     const playHandler = () => {
-      rear.currentTime = front.currentTime;
-      front.play();
-      rear.play();
+      if (held) return;
+      if (Math.abs(rear.currentTime - front.currentTime) >= SYNC_DRIFT_SEC) {
+        rear.currentTime = front.currentTime;
+      }
+      void front.play().catch(() => undefined);
+      void rear.play().catch(() => undefined);
       setIsPlaying(true);
     };
 
@@ -848,6 +891,11 @@ export function Player({
     front.addEventListener("playing", playHandler);
 
     const pausedHandler = () => {
+      if (holdPauses > 0) {
+        holdPauses--;
+        return;
+      }
+      held = null;
       front.pause();
       rear.pause();
       setIsPlaying(false);
@@ -858,6 +906,10 @@ export function Player({
 
     return () => {
       front.removeEventListener("timeupdate", syncTime);
+      front.removeEventListener("waiting", frontWaiting);
+      rear.removeEventListener("waiting", rearWaiting);
+      front.removeEventListener("playing", releaseHeld);
+      rear.removeEventListener("playing", releaseHeld);
       front.removeEventListener("play", playHandler);
       rear.removeEventListener("play", playHandler);
       front.removeEventListener("playing", playHandler);
@@ -1224,6 +1276,21 @@ export function Player({
               }}>
               <track kind="captions" label="Captions" src="" default />
             </video>
+            {frontLoading && (
+              <Box
+                role="status"
+                aria-label="Loading video"
+                sx={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  pointerEvents: "none",
+                }}>
+                <CircularProgress size="lg" variant="soft" />
+              </Box>
+            )}
             {/* Fullscreen button */}
             <IconButton
               size="sm"
@@ -1341,6 +1408,21 @@ export function Player({
                 }}>
                 <track kind="captions" label="Captions" src="" default />
               </video>
+              {rearLoading && (
+                <Box
+                  role="status"
+                  aria-label="Loading video"
+                  sx={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    pointerEvents: "none",
+                  }}>
+                  <CircularProgress size="lg" variant="soft" />
+                </Box>
+              )}
               {/* Fullscreen button */}
               <IconButton
                 size="sm"

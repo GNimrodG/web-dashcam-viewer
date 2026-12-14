@@ -31,6 +31,7 @@ import {
   parseDashcamPairIdTimeIso,
 } from "../utils/dashcam-time.js";
 import {
+  getRecordingStartTime,
   getRecordingStartTimes,
   getRecordingTimeZone,
   getRecordingTimeZones,
@@ -221,12 +222,14 @@ export async function buildIndex(mediaDir: string) {
         }
       }
       const timeZoneOverride = getRecordingTimeZone(pair.id);
-      pair.startTime = timeZoneOverride
-        ? parsePairIdStartTimeIso(pair.id, timeZoneOverride) || pair.startTime
-        : pair.channels.front?.createdAt ||
-          pair.channels.rear?.createdAt ||
-          parsePairIdStartTimeIso(pair.id) ||
-          pair.startTime;
+      pair.startTime =
+        pair.recordingStartTimeOverride ||
+        (timeZoneOverride
+          ? parsePairIdStartTimeIso(pair.id, timeZoneOverride) || pair.startTime
+          : pair.channels.front?.createdAt ||
+            pair.channels.rear?.createdAt ||
+            parsePairIdStartTimeIso(pair.id) ||
+            pair.startTime);
       if (!pair.channels.front && !pair.channels.rear) {
         toDelete.push(pair.id);
       }
@@ -516,12 +519,21 @@ async function upsertFile(filePath: string) {
     } else {
       pair.channels = { ...pair.channels };
     }
+    // A start time set by hand (e.g. when a GPX was cropped to it) always
+    // wins: a re-index after a file change must not drop it, or the GPS
+    // track no longer lines up with the video.
+    pair.recordingStartTimeOverride = getRecordingStartTime(pair.id);
     const timeZoneOverride = getRecordingTimeZone(pair.id);
-    pair.startTime = timeZoneOverride
-      ? parsePairIdStartTimeIso(pair.id, timeZoneOverride) ||
+    if (pair.recordingStartTimeOverride) {
+      pair.startTime = pair.recordingStartTimeOverride;
+    } else if (timeZoneOverride) {
+      pair.startTime =
+        parsePairIdStartTimeIso(pair.id, timeZoneOverride) ||
         pair.startTime ||
-        vf.createdAt
-      : pair.startTime || vf.createdAt;
+        vf.createdAt;
+    } else {
+      pair.startTime = pair.startTime || vf.createdAt;
+    }
     pair.durationSec = Math.max(pair.durationSec || 0, vf.durationSec || 0);
     INDEX.set(pairKey, pair);
     scheduleSave();
@@ -905,7 +917,9 @@ function startGpsExtraction(
       const recorded = loadRecordedGpxTrack(
         MEDIA_DIR,
         pair.id,
-        pair.startTime || parsePairIdStartTimeIso(pair.id),
+        pair.recordingStartTimeOverride ||
+          pair.startTime ||
+          parsePairIdStartTimeIso(pair.id),
       );
       if (recorded?.length) {
         logger.info(`Using stored GPX track for pair: ${id}`);
