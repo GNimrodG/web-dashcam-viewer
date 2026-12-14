@@ -175,6 +175,13 @@ A full-featured web application for viewing and managing Viofo and BlackVue dash
 - `API_TOKEN` - Bearer token (at least 32 characters, e.g. `openssl rand -hex 32`) for the read-only
   [integration API](#integration-api) that other apps such as IWasThere use to show where you have footage.
   Several tokens may be given, separated by commas. Without it the integration API answers 404.
+- `PREVIEW_HWACCEL` - How the API's 720p previews are converted: `auto` (default: the Intel GPU through VAAPI when
+  `PREVIEW_VAAPI_DEVICE` can be opened, else the CPU), `vaapi` or `none` (CPU only). For the GPU, pass the device in
+  and add the container user to its groups, e.g. `devices: ["/dev/dri:/dev/dri"]` and `group_add: ["109", "44"]`
+  (the host's `render` and `video` group ids, from `getent group render video`).
+- `PREVIEW_VAAPI_DEVICE` - The render node (default: `/dev/dri/renderD128`)
+- `PREVIEW_BITRATE_KBPS` - The previews' video bitrate (default: `4000`)
+- `PREVIEW_MAX_STREAMS` - At most this many previews at once; more answer 503 (default: `2`)
 
 #### Performance & Storage
 
@@ -269,6 +276,9 @@ of time, with their points of interest, and streams their videos to watch; never
 
 - `GET /api/integration/recordings/:id/source/:channel` - One camera (`front` or `rear`) of a recording, with HTTP
   range requests for seeking
+- `GET /api/integration/recordings/:id/preview/:channel?start=<seconds>` - A lighter 720p copy (about 4 Mbit/s) of
+  one camera from `start` on, converted while it is watched, as fragmented MP4: for players on a slow link, as the
+  originals run at up to ~46 Mbit/s. It has no byte ranges; to seek, ask again with a new `start`
 
 `pois` are the points of interest marked by hand (`manual`) and the camera's save beeps (`camera-save`).
 

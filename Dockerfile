@@ -67,8 +67,10 @@ FROM node:22-alpine
 
 ARG YARN_NETWORK_TIMEOUT
 
-# Install video and metadata extraction tools
+# Install video and metadata extraction tools, and on x86-64 the Intel GPU video driver (VAAPI)
+# for the integration API's 720p previews
 RUN apk add --no-cache ffmpeg exiftool tesseract-ocr tesseract-ocr-data-eng \
+    && if [ "$(uname -m)" = "x86_64" ]; then apk add --no-cache intel-media-driver; fi \
     && ffprobe -version >/dev/null \
     && exiftool -ver >/dev/null \
     && tesseract --version >/dev/null

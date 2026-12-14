@@ -10,6 +10,7 @@ import {
   streamVideo,
 } from "../services/indexer.js";
 import { logger } from "../logger.js";
+import { previewSettings, streamPreview } from "../services/preview.js";
 import { getAllVideoPoisMap } from "../db/database.js";
 import {
   hasValidApiToken,
@@ -31,6 +32,14 @@ export function createIntegrationRouter(apiTokenSetting: string | undefined) {
     logger.warn(
       { rejected },
       "API_TOKEN: ignoring tokens shorter than 32 characters",
+    );
+  }
+
+  const preview = previewSettings();
+  if (tokens.length > 0) {
+    logger.info(
+      { hwaccel: preview.hwaccel, bitrateKbps: preview.bitrateKbps },
+      "Integration API: previews ready",
     );
   }
 
@@ -87,6 +96,23 @@ export function createIntegrationRouter(apiTokenSetting: string | undefined) {
     const file = getVideoPairById(id)?.channels[channel];
     if (!file) return res.status(404).json({ error: "Not found" });
     streamVideo(req, res, file.path);
+  });
+
+  // A lighter 720p copy of one channel from `start` seconds on, made while it
+  // is watched (fragmented MP4, no byte ranges: to seek, ask again).
+  router.get("/recordings/:id/preview/:channel", (req, res) => {
+    const { id, channel } = req.params;
+    if (channel !== "front" && channel !== "rear") {
+      return res.status(400).json({ error: "The channel is front or rear" });
+    }
+    const start =
+      req.query.start === undefined ? 0 : Number(req.query.start as string);
+    if (!Number.isFinite(start) || start < 0 || start > 86_400) {
+      return res.status(400).json({ error: "Invalid start" });
+    }
+    const file = getVideoPairById(id)?.channels[channel];
+    if (!file) return res.status(404).json({ error: "Not found" });
+    streamPreview(req, res, file.path, start, preview);
   });
 
   return router;
