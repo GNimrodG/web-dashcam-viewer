@@ -89,6 +89,7 @@ test("recordings overlapping the stretch come oldest first", () => {
     endLocationName: undefined,
     important: true,
     channels: ["front", "rear"],
+    pois: [],
   });
 });
 
@@ -102,4 +103,40 @@ test("the number of recordings is capped", () => {
     found.map((recording) => recording.id),
     ["one"],
   );
+});
+
+test("points of interest come with when they happened", () => {
+  const found = recordingsBetween(
+    [pair("one", "2026-12-14T10:00:00Z", 60)],
+    0,
+    Date.UTC(2027, 0, 1),
+    10,
+    new Map([
+      [
+        "one",
+        [
+          { id: "a", timeSec: 12.5, label: "Deer", kind: "manual" },
+          { id: "b", timeSec: 30, label: "Saved", kind: "camera-save" },
+          { id: "c", timeSec: 90, label: "Past the end", kind: "manual" },
+        ],
+      ],
+    ]),
+  );
+
+  assert.deepEqual(found[0].pois, [
+    {
+      id: "a",
+      timeSec: 12.5,
+      time: "2026-12-14T10:00:12.500Z",
+      label: "Deer",
+      kind: "manual",
+    },
+    {
+      id: "b",
+      timeSec: 30,
+      time: "2026-12-14T10:00:30.000Z",
+      label: "Saved",
+      kind: "camera-save",
+    },
+  ]);
 });

@@ -234,8 +234,8 @@ A full-featured web application for viewing and managing Viofo and BlackVue dash
 
 For other apps, such as [IWasThere](https://github.com/GNimrodG/IWasThere), that show on their own map and timeline
 when there is dashcam footage. It is off until `API_TOKEN` is set, and every request needs
-`Authorization: Bearer <API_TOKEN>`, whether or not `AUTH_ENABLED` is on. It only tells which recordings cover a
-stretch of time: never the videos, their GPS tracks or anything else.
+`Authorization: Bearer <API_TOKEN>`, whether or not `AUTH_ENABLED` is on. It tells which recordings cover a stretch
+of time, with their points of interest, and streams their videos to watch; never their GPS tracks.
 
 - `GET /api/integration/status` - Checks the token: `{ "ok": true, "recordings": 1234 }`
 - `GET /api/integration/recordings?from=<ISO time>&to=<ISO time>` - The recordings overlapping that stretch (at most
@@ -252,11 +252,25 @@ stretch of time: never the videos, their GPS tracks or anything else.
         "startLocationName": "Budapest",
         "endLocationName": "Budapest",
         "important": false,
-        "channels": ["front", "rear"]
+        "channels": ["front", "rear"],
+        "pois": [
+          {
+            "id": "…",
+            "timeSec": 42.5,
+            "time": "2026-12-14T08:15:42.500Z",
+            "label": "Deer",
+            "kind": "manual"
+          }
+        ]
       }
     ]
   }
   ```
+
+- `GET /api/integration/recordings/:id/source/:channel` - One camera (`front` or `rear`) of a recording, with HTTP
+  range requests for seeking
+
+`pois` are the points of interest marked by hand (`manual`) and the camera's save beeps (`camera-save`).
 
 Open a recording at a moment with `https://<viewer>/#<id>&t=<seconds>`; the link survives the sign-in redirect.
 
@@ -266,7 +280,8 @@ Open a recording at a moment with `https://<viewer>/#<id>&t=<seconds>`; the link
 2. On IWasThere's server set `Dashcam__Url` (how it reaches this viewer, e.g. `http://192.168.1.10:3050`) and
    `Dashcam__PublicUrl` (where browsers open it).
 3. In IWasThere, Settings → Dashcam, paste the token. Each day's map then marks the stretches of your path that have
-   footage; clicking one opens the recording here at that moment.
+   footage and its points of interest; clicking one plays the recording from that moment, in IWasThere (streamed
+   through its server) or here.
 
 ### System
 

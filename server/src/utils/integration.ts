@@ -1,6 +1,24 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { VideoPair } from "../types.js";
 
+/** A point of interest in a recording: marked by hand, or the camera's save beep. */
+export interface IntegrationPoiSource {
+  id: string;
+  timeSec: number;
+  label: string;
+  kind?: string;
+}
+
+export interface IntegrationPoi {
+  id: string;
+  /** Seconds from the recording's start. */
+  timeSec: number;
+  /** When it happened (UTC). */
+  time: string;
+  label: string;
+  kind: "manual" | "camera-save";
+}
+
 /** Tokens shorter than this are refused, so a weak one never opens the API. */
 export const MIN_API_TOKEN_LENGTH = 32;
 
@@ -19,6 +37,7 @@ export interface IntegrationRecording {
   endLocationName?: string;
   important: boolean;
   channels: ("front" | "rear")[];
+  pois: IntegrationPoi[];
 }
 
 /**
@@ -74,13 +93,15 @@ export function parseQueryTime(value: unknown): number | null {
 /**
  * The recordings that overlap the stretch from `fromMs` to `toMs`, oldest
  * first; at most `limit`. A recording without a start time or a length cannot
- * be placed in time and is left out.
+ * be placed in time and is left out. Each carries its points of interest from
+ * `poisByVideo`, with when they happened.
  */
 export function recordingsBetween(
   pairs: readonly VideoPair[],
   fromMs: number,
   toMs: number,
   limit = MAX_RECORDINGS_PER_REQUEST,
+  poisByVideo: ReadonlyMap<string, readonly IntegrationPoiSource[]> = new Map(),
 ): IntegrationRecording[] {
   const found: { startMs: number; recording: IntegrationRecording }[] = [];
   for (const pair of pairs) {
@@ -111,6 +132,20 @@ export function recordingsBetween(
           (channel) => pair.channels[channel]?.important === true,
         ),
         channels: [...channels],
+        pois: (poisByVideo.get(pair.id) ?? [])
+          .filter(
+            (poi) =>
+              Number.isFinite(poi.timeSec) &&
+              poi.timeSec >= 0 &&
+              poi.timeSec <= durationSec,
+          )
+          .map((poi) => ({
+            id: poi.id,
+            timeSec: poi.timeSec,
+            time: new Date(startMs + poi.timeSec * 1000).toISOString(),
+            label: poi.label,
+            kind: poi.kind === "camera-save" ? "camera-save" : "manual",
+          })),
       },
     });
   }

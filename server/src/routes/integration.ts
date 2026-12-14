@@ -4,8 +4,13 @@ import {
   type Request,
   type Response,
 } from "express";
-import { getVideoPairs } from "../services/indexer.js";
+import {
+  getVideoPairById,
+  getVideoPairs,
+  streamVideo,
+} from "../services/indexer.js";
 import { logger } from "../logger.js";
+import { getAllVideoPoisMap } from "../db/database.js";
 import {
   hasValidApiToken,
   MAX_RANGE_MS,
@@ -18,7 +23,7 @@ import {
  * A read-only API for other apps (such as IWasThere) that show when there is
  * footage: which recordings cover a stretch of time. Callers authenticate with
  * `Authorization: Bearer <API_TOKEN>`; without `API_TOKEN` the API is off.
- * It never returns the videos themselves or their GPS tracks.
+ * It streams a recording's video for watching, but never its GPS track.
  */
 export function createIntegrationRouter(apiTokenSetting: string | undefined) {
   const { tokens, rejected } = parseApiTokens(apiTokenSetting);
@@ -63,8 +68,25 @@ export function createIntegrationRouter(apiTokenSetting: string | undefined) {
     }
 
     res.json({
-      recordings: recordingsBetween(getVideoPairs(), fromMs, toMs),
+      recordings: recordingsBetween(
+        getVideoPairs(),
+        fromMs,
+        toMs,
+        undefined,
+        getAllVideoPoisMap(),
+      ),
     });
+  });
+
+  // One channel of a recording, with HTTP range requests for seeking.
+  router.get("/recordings/:id/source/:channel", (req, res) => {
+    const { id, channel } = req.params;
+    if (channel !== "front" && channel !== "rear") {
+      return res.status(400).json({ error: "The channel is front or rear" });
+    }
+    const file = getVideoPairById(id)?.channels[channel];
+    if (!file) return res.status(404).json({ error: "Not found" });
+    streamVideo(req, res, file.path);
   });
 
   return router;
