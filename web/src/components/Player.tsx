@@ -2,6 +2,7 @@ import { useRef, useEffect, useState, useMemo, useCallback } from "react";
 import {
   VideoPair,
   videoSourceUrl,
+  videoHlsUrl,
   createClip,
   watchClipJob,
   type ClipJobStatus,
@@ -58,6 +59,14 @@ import {
   KEYBOARD_SEEK_SECONDS,
 } from "../utils/playback-seek";
 import EditRecordingMetadataModal from "./EditRecordingMetadataModal";
+import { useVideoStream } from "../hooks/useVideoStream";
+import {
+  saveStreamQuality,
+  savedStreamQuality,
+  STREAM_QUALITIES,
+  STREAM_QUALITY_LABELS,
+  type StreamQuality,
+} from "../utils/stream-quality";
 import RecordingPostProcessMenu from "./RecordingPostProcessMenu";
 import {
   calculateClipPreviewLayout,
@@ -149,6 +158,28 @@ export function Player({
   >(null);
   const frontRef = useRef<HTMLVideoElement | null>(null);
   const rearRef = useRef<HTMLVideoElement | null>(null);
+  // Auto (HLS, lighter qualities converted as it plays) unless chosen otherwise.
+  const [streamQuality, setStreamQuality] =
+    useState<StreamQuality>(savedStreamQuality);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  let mainChannel: "front" | "rear" | undefined;
+  if (pair?.channels.front) mainChannel = "front";
+  else if (pair?.channels.rear) mainChannel = "rear";
+  const hasRear = Boolean(pair?.channels.front && pair?.channels.rear);
+  useVideoStream(
+    frontRef,
+    pair && mainChannel ? videoSourceUrl(pair.id, mainChannel) : undefined,
+    pair && mainChannel ? videoHlsUrl(pair.id, mainChannel) : undefined,
+    streamQuality,
+    setStreamError,
+  );
+  useVideoStream(
+    rearRef,
+    pair && hasRear ? videoSourceUrl(pair.id, "rear") : undefined,
+    pair && hasRear ? videoHlsUrl(pair.id, "rear") : undefined,
+    streamQuality,
+    setStreamError,
+  );
   const frontContainerRef = useRef<HTMLDivElement | null>(null);
   const rearContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -1016,6 +1047,30 @@ export function Player({
 
             <Box sx={{ flex: 1 }} />
 
+            {streamError && (
+              <Typography level="body-xs" color="danger">
+                {streamError}
+              </Typography>
+            )}
+            <Select
+              size="sm"
+              value={streamQuality}
+              aria-label="Video quality"
+              title="Auto and the fixed qualities stream lighter copies converted as they play; Original is the camera's own file"
+              onChange={(_, value) => {
+                if (!value) return;
+                setStreamError(null);
+                setStreamQuality(value);
+                saveStreamQuality(value);
+              }}
+              sx={{ minWidth: 104 }}>
+              {STREAM_QUALITIES.map((quality) => (
+                <Option key={quality} value={quality}>
+                  {STREAM_QUALITY_LABELS[quality]}
+                </Option>
+              ))}
+            </Select>
+
             <IconButton
               aria-label="Mark point of interest"
               size="sm"
@@ -1153,13 +1208,6 @@ export function Player({
             }}>
             <video
               ref={frontRef}
-              src={
-                pair.channels.front
-                  ? videoSourceUrl(pair.id, "front")
-                  : pair.channels.rear
-                    ? videoSourceUrl(pair.id, "rear")
-                    : undefined
-              }
               title={pair.channels.front ? "Front" : "Rear"}
               style={{
                 maxWidth: "100%",
@@ -1277,7 +1325,6 @@ export function Player({
               }}>
               <video
                 ref={rearRef}
-                src={videoSourceUrl(pair.id, "rear")}
                 title="Rear"
                 style={{
                   maxWidth: "100%",

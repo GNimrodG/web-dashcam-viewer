@@ -170,18 +170,31 @@ A full-featured web application for viewing and managing Viofo and BlackVue dash
 - `SESSION_SECRET` - Session encryption key (generate random string)
 - `FRONTEND_URL` - Optional frontend URL for post-login redirects when the UI is hosted separately. If omitted in production or bundled-server mode, the server uses the public origin from `AUTHENTIK_REDIRECT_URI` (or the proxy-aware request origin). Split development mode defaults to `http://localhost:5173`.
 
+#### Streaming
+
+The player streams each camera as HLS by default (the **Auto** quality), so the browser only loads the stretch it
+plays, at a quality its connection can take: the camera's own files run at up to ~46 Mbit/s (4K front camera). Each
+6-second segment is converted to 480p (1.5 Mbit/s), 720p (4 Mbit/s) or 1080p (8 Mbit/s) when it is first asked for, on
+the Intel GPU when there is one (see `HLS_HWACCEL`), and kept on the recording's own timeline so the front and rear
+players stay in step; recently converted segments are served from memory. A fixed quality or **Original** (the
+camera's file, with range requests) can be picked under the video; the choice is remembered in the browser. Frame
+captures take the picture as it plays, so pick **Original** for a full-resolution frame.
+
+- `GET /api/videos/:id/hls/:channel/master.m3u8` - The playlist of qualities; `<quality>.m3u8` lists a quality's
+  segments and `<quality>/<n>.ts` is one segment
+
 #### Integration API (Optional)
 
 - `API_TOKEN` - Bearer token (at least 32 characters, e.g. `openssl rand -hex 32`) for the read-only
   [integration API](#integration-api) that other apps such as IWasThere use to show where you have footage.
   Several tokens may be given, separated by commas. Without it the integration API answers 404.
-- `PREVIEW_HWACCEL` - How the API's 720p previews are converted: `auto` (default: the Intel GPU through VAAPI when
-  `PREVIEW_VAAPI_DEVICE` can be opened, else the CPU), `vaapi` or `none` (CPU only). For the GPU, pass the device in
-  and add the container user to its groups, e.g. `devices: ["/dev/dri:/dev/dri"]` and `group_add: ["109", "44"]`
-  (the host's `render` and `video` group ids, from `getent group render video`).
-- `PREVIEW_VAAPI_DEVICE` - The render node (default: `/dev/dri/renderD128`)
-- `PREVIEW_BITRATE_KBPS` - The previews' video bitrate (default: `4000`)
-- `PREVIEW_MAX_STREAMS` - At most this many previews at once; more answer 503 (default: `2`)
+- `HLS_HWACCEL` - How the HLS segments (see [Streaming](#streaming)) are converted: `auto` (default: the Intel GPU
+  through VAAPI when `HLS_VAAPI_DEVICE` can be opened, else the CPU), `vaapi` or `none` (CPU only). For the GPU, pass
+  the device in and add the container user to its groups, e.g. `devices: ["/dev/dri:/dev/dri"]` and
+  `group_add: ["109", "44"]` (the host's `render` and `video` group ids, from `getent group render video`).
+- `HLS_VAAPI_DEVICE` - The render node (default: `/dev/dri/renderD128`)
+- `HLS_MAX_JOBS` - At most this many segments convert at once; the rest wait their turn (default: `3`)
+- `HLS_CACHE_MB` - Converted segments kept in memory (default: `256`)
 
 #### Performance & Storage
 
@@ -276,9 +289,8 @@ of time, with their points of interest, and streams their videos to watch; never
 
 - `GET /api/integration/recordings/:id/source/:channel` - One camera (`front` or `rear`) of a recording, with HTTP
   range requests for seeking
-- `GET /api/integration/recordings/:id/preview/:channel?start=<seconds>` - A lighter 720p copy (about 4 Mbit/s) of
-  one camera from `start` on, converted while it is watched, as fragmented MP4: for players on a slow link, as the
-  originals run at up to ~46 Mbit/s. It has no byte ranges; to seek, ask again with a new `start`
+- `GET /api/integration/recordings/:id/hls/:channel/master.m3u8` - The same camera as HLS (see
+  [Streaming](#streaming)): `master.m3u8`, `<480p|720p|1080p>.m3u8` and `<quality>/<n>.ts`
 
 `pois` are the points of interest marked by hand (`manual`) and the camera's save beeps (`camera-save`).
 

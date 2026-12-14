@@ -35,6 +35,7 @@ import { generateGPX } from "../services/gpx.js";
 import { saveRecordedGpxTrack } from "../services/gps.js";
 import { ensureThumbnail, getThumbnailPath } from "../services/thumbnail.js";
 import { ffprobe } from "../services/ffprobe.js";
+import { addHlsRoutes, sharedSegmentStore } from "../services/hls.js";
 import {
   buildClipMetadata,
   getClipMetadataPath,
@@ -607,6 +608,9 @@ router.get("/:id", (req, res) => {
 });
 
 // Stream a specific channel
+// HLS at a few lighter qualities, for slow links: see services/hls.ts.
+addHlsRoutes(router, "/:id/hls/:channel", sharedSegmentStore());
+
 router.get("/:id/source/:channel", (req, res) => {
   const { id, channel } = req.params;
   if (channel !== "front" && channel !== "rear") {

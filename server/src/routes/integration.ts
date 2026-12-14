@@ -10,7 +10,7 @@ import {
   streamVideo,
 } from "../services/indexer.js";
 import { logger } from "../logger.js";
-import { previewSettings, streamPreview } from "../services/preview.js";
+import { addHlsRoutes, sharedSegmentStore } from "../services/hls.js";
 import { getAllVideoPoisMap } from "../db/database.js";
 import {
   hasValidApiToken,
@@ -24,7 +24,8 @@ import {
  * A read-only API for other apps (such as IWasThere) that show when there is
  * footage: which recordings cover a stretch of time. Callers authenticate with
  * `Authorization: Bearer <API_TOKEN>`; without `API_TOKEN` the API is off.
- * It streams a recording's video for watching, but never its GPS track.
+ * It streams a recording's video for watching (the original, or HLS at lighter
+ * qualities), but never its GPS track.
  */
 export function createIntegrationRouter(apiTokenSetting: string | undefined) {
   const { tokens, rejected } = parseApiTokens(apiTokenSetting);
@@ -35,11 +36,11 @@ export function createIntegrationRouter(apiTokenSetting: string | undefined) {
     );
   }
 
-  const preview = previewSettings();
+  const hls = sharedSegmentStore();
   if (tokens.length > 0) {
     logger.info(
-      { hwaccel: preview.hwaccel, bitrateKbps: preview.bitrateKbps },
-      "Integration API: previews ready",
+      { hwaccel: hls.settings.hwaccel },
+      "Integration API: HLS streaming ready",
     );
   }
 
@@ -98,22 +99,9 @@ export function createIntegrationRouter(apiTokenSetting: string | undefined) {
     streamVideo(req, res, file.path);
   });
 
-  // A lighter 720p copy of one channel from `start` seconds on, made while it
-  // is watched (fragmented MP4, no byte ranges: to seek, ask again).
-  router.get("/recordings/:id/preview/:channel", (req, res) => {
-    const { id, channel } = req.params;
-    if (channel !== "front" && channel !== "rear") {
-      return res.status(400).json({ error: "The channel is front or rear" });
-    }
-    const start =
-      req.query.start === undefined ? 0 : Number(req.query.start as string);
-    if (!Number.isFinite(start) || start < 0 || start > 86_400) {
-      return res.status(400).json({ error: "Invalid start" });
-    }
-    const file = getVideoPairById(id)?.channels[channel];
-    if (!file) return res.status(404).json({ error: "Not found" });
-    streamPreview(req, res, file.path, start, preview);
-  });
+  // HLS at a few lighter qualities, converted a segment at a time as it is
+  // watched: master.m3u8, <quality>.m3u8 and <quality>/<n>.ts.
+  addHlsRoutes(router, "/recordings/:id/hls/:channel", hls);
 
   return router;
 }

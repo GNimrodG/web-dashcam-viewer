@@ -316,6 +316,11 @@ export function videoSourceUrl(id: string, channel: "front" | "rear") {
   return `/api/videos/${encodeURIComponent(id)}/source/${channel}`;
 }
 
+/** The HLS stream of one channel, at lighter qualities converted as it plays. */
+export function videoHlsUrl(id: string, channel: "front" | "rear") {
+  return `/api/videos/${encodeURIComponent(id)}/hls/${channel}/master.m3u8`;
+}
+
 // Authentication API
 export interface User {
   sub: string;
