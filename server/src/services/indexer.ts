@@ -31,13 +31,12 @@ import {
   parseDashcamPairIdTimeIso,
 } from "../utils/dashcam-time.js";
 import {
-  getRecordingStartTime,
   getRecordingStartTimes,
-  getRecordingTimeZone,
   getRecordingTimeZones,
   setRecordingOverlayMetadataCorrection,
 } from "../db/database.js";
 import { OVERLAY_METADATA_EXTRACTOR_VERSION } from "./overlay-metadata.js";
+import { applyPairStartTime } from "./recording-start.js";
 import {
   canonicalMediaPath,
   compareMediaPathPriority,
@@ -221,15 +220,7 @@ export async function buildIndex(mediaDir: string) {
           delete pair.channels[chName];
         }
       }
-      const timeZoneOverride = getRecordingTimeZone(pair.id);
-      pair.startTime =
-        pair.recordingStartTimeOverride ||
-        (timeZoneOverride
-          ? parsePairIdStartTimeIso(pair.id, timeZoneOverride) || pair.startTime
-          : pair.channels.front?.createdAt ||
-            pair.channels.rear?.createdAt ||
-            parsePairIdStartTimeIso(pair.id) ||
-            pair.startTime);
+      applyPairStartTime(pair);
       if (!pair.channels.front && !pair.channels.rear) {
         toDelete.push(pair.id);
       }
@@ -320,18 +311,10 @@ export async function buildIndex(mediaDir: string) {
   const timeZoneOverrides = getRecordingTimeZones();
   const startTimeOverrides = getRecordingStartTimes();
   for (const pair of INDEX.values()) {
-    const startTimeOverride = startTimeOverrides.get(pair.id);
-    const timeZone = timeZoneOverrides.get(pair.id);
-    if (startTimeOverride) {
-      pair.startTime = startTimeOverride;
-      pair.recordingStartTimeOverride = startTimeOverride;
-    } else {
-      pair.recordingStartTimeOverride = undefined;
-    }
-    if (!startTimeOverride && timeZone) {
-      pair.startTime =
-        parsePairIdStartTimeIso(pair.id, timeZone) || pair.startTime;
-    }
+    applyPairStartTime(pair, {
+      startTime: startTimeOverrides.get(pair.id),
+      timeZone: timeZoneOverrides.get(pair.id),
+    });
 
     const gpsDisabled = isRecordedGpsDisabled(mediaDir, pair.id);
     pair.gpsDisabled = gpsDisabled;
@@ -522,18 +505,7 @@ async function upsertFile(filePath: string) {
     // A start time set by hand (e.g. when a GPX was cropped to it) always
     // wins: a re-index after a file change must not drop it, or the GPS
     // track no longer lines up with the video.
-    pair.recordingStartTimeOverride = getRecordingStartTime(pair.id);
-    const timeZoneOverride = getRecordingTimeZone(pair.id);
-    if (pair.recordingStartTimeOverride) {
-      pair.startTime = pair.recordingStartTimeOverride;
-    } else if (timeZoneOverride) {
-      pair.startTime =
-        parsePairIdStartTimeIso(pair.id, timeZoneOverride) ||
-        pair.startTime ||
-        vf.createdAt;
-    } else {
-      pair.startTime = pair.startTime || vf.createdAt;
-    }
+    applyPairStartTime(pair);
     pair.durationSec = Math.max(pair.durationSec || 0, vf.durationSec || 0);
     INDEX.set(pairKey, pair);
     scheduleSave();
@@ -650,6 +622,8 @@ export function updatePairOverlayMetadata(
   });
   pair.cameraType = metadata.cameraType;
   pair.licensePlate = metadata.licensePlate;
+  // The plate can pick the camera's clock time zone.
+  applyPairStartTime(pair);
   pair.overlayMetadataStatus = metadata.status;
   pair.overlayMetadataOcrStatus = metadata.ocrStatus;
   pair.overlayMetadataOverridden = metadata.overridden;

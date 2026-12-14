@@ -7,6 +7,7 @@ import {
 import type { VideoPair } from "../types.js";
 import { canonicalMediaPath } from "../utils/media-path.js";
 import { processManager } from "../utils/process-manager.js";
+import { applyPairStartTime } from "./recording-start.js";
 
 export const OVERLAY_METADATA_EXTRACTOR_VERSION = 3;
 const SAMPLE_CHECKPOINT_FRACTIONS = Array.from(
@@ -146,6 +147,8 @@ function applyStoredMetadata(
   if (!metadata) return;
   pair.cameraType = metadata.cameraType;
   pair.licensePlate = metadata.licensePlate;
+  // The plate can pick the camera's clock time zone.
+  applyPairStartTime(pair);
   pair.hdr = metadata.hdr;
   pair.overlayMetadataStatus = metadata.status;
   pair.overlayMetadataOcrStatus = metadata.ocrStatus;

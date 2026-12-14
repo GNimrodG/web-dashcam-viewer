@@ -4,6 +4,8 @@ import {
   getDashcamTimeZone,
   parseDashcamFilenameTimeIso,
   parseDashcamPairIdTimeIso,
+  parsePlateTimeZones,
+  plateTimeZone,
 } from "./dashcam-time.js";
 
 test("converts winter dashcam filename time using the configured zone", () => {
@@ -56,4 +58,20 @@ test("rejects an invalid configured time zone", () => {
     if (previous === undefined) delete process.env.DASHCAM_TIME_ZONE;
     else process.env.DASHCAM_TIME_ZONE = previous;
   }
+});
+
+test("reads camera time zones by licence plate, whatever the plate's spelling", () => {
+  const zones = parsePlateTimeZones(
+    " SUC290=Etc/GMT-1, abc-123 = Europe/Budapest ,",
+  );
+  assert.equal(plateTimeZone("SUC 290", zones), "Etc/GMT-1");
+  assert.equal(plateTimeZone("ABC123", zones), "Europe/Budapest");
+  assert.equal(plateTimeZone("NXH-846", zones), undefined);
+  assert.equal(plateTimeZone(undefined, zones), undefined);
+  assert.equal(parsePlateTimeZones("").size, 0);
+});
+
+test("refuses a plate time zone that is not one", () => {
+  assert.throws(() => parsePlateTimeZones("SUC290=Mars/Olympus"));
+  assert.throws(() => parsePlateTimeZones("Etc/GMT-1"));
 });

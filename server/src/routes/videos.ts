@@ -97,6 +97,7 @@ function getAny(obj: unknown, key: string): unknown {
   return undefined;
 }
 import type { Channel } from "../types.js";
+import { recordingTimeZone } from "../services/recording-start.js";
 
 const router = Router();
 
@@ -114,7 +115,8 @@ function isPostProcessRequest(
 function serializePair(
   pair: NonNullable<ReturnType<typeof getVideoPairById>>,
   poiCounts: VideoPoiTypeCounts = getVideoPoiTypeCounts(pair.id),
-  timeZone = getRecordingTimeZone(pair.id) || config.DASHCAM_TIME_ZONE,
+  timeZone = recordingTimeZone(pair, getRecordingTimeZone(pair.id)) ||
+    config.DASHCAM_TIME_ZONE,
   audioScan: RecordingAudioScan | undefined = getRecordingAudioScan(pair.id),
   audioScannerEnabled = getAudioEventScannerStatus().enabled,
   manualPoiLabels: string[] = getManualPoiLabels(pair.id),
@@ -143,7 +145,8 @@ router.get("/", (_req, res) => {
       serializePair(
         pair,
         poiCounts.get(pair.id) ?? { total: 0, manual: 0, cameraSave: 0 },
-        timeZones.get(pair.id) || config.DASHCAM_TIME_ZONE,
+        recordingTimeZone(pair, timeZones.get(pair.id)) ||
+          config.DASHCAM_TIME_ZONE,
         audioScans.get(pair.id),
         audioScannerEnabled,
         manualPoiLabels.get(pair.id) ?? [],

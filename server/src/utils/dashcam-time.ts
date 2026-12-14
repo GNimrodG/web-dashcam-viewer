@@ -15,6 +15,47 @@ export function getDashcamTimeZone(): string {
   return configured;
 }
 
+/** A licence plate as it is compared: letters and digits only, upper case. */
+export function normalizePlate(plate: string): string {
+  return plate.toUpperCase().replaceAll(/[^A-Z0-9]/g, "");
+}
+
+/**
+ * The clock time zone of each car's camera, by licence plate, from
+ * `DASHCAM_PLATE_TIME_ZONES` ("SUC290=Etc/GMT-1,ABC123=Europe/Budapest"): for
+ * a camera whose clock is not on the default `DASHCAM_TIME_ZONE`.
+ */
+export function parsePlateTimeZones(
+  value = process.env.DASHCAM_PLATE_TIME_ZONES,
+): Map<string, string> {
+  const zones = new Map<string, string>();
+  for (const entry of (value ?? "").split(",")) {
+    if (!entry.trim()) continue;
+    const separator = entry.indexOf("=");
+    const plate = normalizePlate(
+      separator < 0 ? "" : entry.slice(0, separator),
+    );
+    const zone = separator < 0 ? "" : entry.slice(separator + 1).trim();
+    if (!plate || !IANAZone.isValidZone(zone)) {
+      throw new Error(
+        `DASHCAM_PLATE_TIME_ZONES entries must look like PLATE=IANA/Zone, received: ${entry.trim()}`,
+      );
+    }
+    zones.set(plate, zone);
+  }
+  return zones;
+}
+
+const PLATE_TIME_ZONES = parsePlateTimeZones();
+
+/** The clock time zone set for the camera in the car with `plate`, if any. */
+export function plateTimeZone(
+  plate: string | undefined,
+  zones: ReadonlyMap<string, string> = PLATE_TIME_ZONES,
+): string | undefined {
+  return plate ? zones.get(normalizePlate(plate)) : undefined;
+}
+
 export function parseDashcamFilenameTimeIso(
   parsed: { date?: string; time?: string },
   timeZone: string,

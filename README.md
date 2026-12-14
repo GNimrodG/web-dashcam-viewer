@@ -156,6 +156,7 @@ A full-featured web application for viewing and managing Viofo and BlackVue dash
 
 - `MEDIA_DIR` - **Required.** Absolute path to dashcam video folder
 - `DASHCAM_TIME_ZONE` - Default IANA timezone used by timestamps in dashcam filenames (default: `Etc/GMT-2`, fixed UTC+2). Individual GPX uploads can select a different timezone or persist an explicit browser-local recording start time.
+- `DASHCAM_PLATE_TIME_ZONES` - The clock time zone of a camera that differs from `DASHCAM_TIME_ZONE`, by the licence plate read from the video overlay: comma-separated `PLATE=IANA/Zone` pairs, such as `SUC290=Etc/GMT-1` for a camera fixed at UTC+1 (plates compare by letters and digits only). It applies to every recording with that plate, past and future; a timezone or start time set for one recording still wins.
 - `PORT` - Server port (default: 3000)
 - `NODE_ENV` - Environment mode (`development` or `production`)
 - `SERVE_WEB` - Serve frontend build from server (default: `true`)
