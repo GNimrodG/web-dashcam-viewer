@@ -326,6 +326,23 @@ export class SegmentStore {
     this.inFlight.set(key, job);
     return job;
   }
+
+  /**
+   * Starts converting a segment a player will most likely ask for next, so it
+   * is ready (or on its way) when it does.
+   */
+  prefetch(
+    filePath: string,
+    version: number,
+    rendition: Rendition,
+    index: number,
+    durationSec: number,
+  ): void {
+    if (index >= segmentCount(durationSec)) return;
+    this.segment(filePath, version, rendition, index, durationSec).catch(
+      () => undefined,
+    );
+  }
 }
 
 let shared: SegmentStore | undefined;
@@ -407,6 +424,13 @@ export function addHlsRoutes(
           found.file.mtimeMs ?? 0,
           rendition,
           index,
+          found.durationSec,
+        );
+        store.prefetch(
+          found.file.path,
+          found.file.mtimeMs ?? 0,
+          rendition,
+          index + 1,
           found.durationSec,
         );
         if (res.destroyed) return;

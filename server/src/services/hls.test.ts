@@ -132,3 +132,18 @@ test("players asking for the same segment share one conversion", async () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0][calls[0].indexOf("-t") + 1], "3.500");
 });
+
+test("the next segment converts ahead, and never past the end", async () => {
+  const starts: string[] = [];
+  const store = new SegmentStore(
+    hlsSettings({}, () => false),
+    async (args) => {
+      starts.push(args[args.indexOf("-ss") + 1]);
+      return Buffer.from("ts");
+    },
+  );
+  store.prefetch("/media/a.MP4", 1, r720, 1, 15.5);
+  store.prefetch("/media/a.MP4", 1, r720, 3, 15.5);
+  await store.segment("/media/a.MP4", 1, r720, 1, 15.5);
+  assert.deepEqual(starts, ["6.000"]);
+});
