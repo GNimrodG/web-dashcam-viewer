@@ -54,7 +54,14 @@ export function useVideoStream(
             return;
           }
 
-          hls = new Hls({ maxBufferLength: 30, maxMaxBufferLength: 60 });
+          hls = new Hls({
+            // Start at 720p: a segment's download time is mostly its
+            // conversion, so from the small 480p ones the estimate would look
+            // like a slow link and Auto would stay there.
+            abrEwmaDefaultEstimate: 6_000_000,
+            maxBufferLength: 30,
+            maxMaxBufferLength: 60,
+          });
           hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
             if (hls) hls.currentLevel = levelFor(quality, data.levels);
           });
