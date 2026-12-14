@@ -19,6 +19,7 @@ import {
 import videosRouter from "./routes/videos.js";
 import authRouter from "./routes/auth.js";
 import sharesRouter from "./routes/shares.js";
+import { createIntegrationRouter } from "./routes/integration.js";
 import { processManager } from "./utils/process-manager.js";
 import { initDatabase, closeDatabase } from "./db/database.js";
 import { initOIDC, requireAuth, optionalAuth } from "./middleware/auth.js";
@@ -119,6 +120,9 @@ app.use("/api/auth", authRouter);
 
 // Public share routes (no auth required)
 app.use("/api/shares", sharesRouter);
+
+// Read-only API for other apps, with its own bearer token (off without API_TOKEN)
+app.use("/api/integration", createIntegrationRouter(process.env.API_TOKEN));
 
 // API routes (protected if AUTH_ENABLED)
 const videoAuthMiddleware = config.AUTH_ENABLED ? requireAuth : optionalAuth;

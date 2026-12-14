@@ -4,6 +4,7 @@ import Header from "./Header";
 import Sidebar from "./Sidebar";
 import { VideoPair, fetchPair } from "../api";
 import { useNavigate, Outlet, useLocation } from "react-router-dom";
+import { parseRecordingHash } from "../utils/deep-link";
 
 export default function Layout() {
   const [activePair, setActivePair] = useState<VideoPair | null>(null);
@@ -15,14 +16,28 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Load pair from URL hash on mount
+  // Load pair from URL hash on mount (#<id>, or #<id>&t=<seconds> to start
+  // playing at a moment, as other apps link to it)
   useEffect(() => {
-    const hash = globalThis.location.hash.slice(1); // Remove # prefix
-    if (hash) {
-      fetchPair(hash)
+    const link = parseRecordingHash(globalThis.location.hash);
+    if (link) {
+      fetchPair(link.pairId)
         .then((pair) => {
           if (pair) {
             setActivePair(pair);
+            if (link.timeSec !== undefined) {
+              setPendingSeekRequest({
+                pairId: pair.id,
+                timeSec: link.timeSec,
+                requestId: Date.now(),
+              });
+              // Keep the plain #<id> form the rest of the app writes.
+              globalThis.history.replaceState(
+                null,
+                "",
+                `${globalThis.location.pathname}${globalThis.location.search}#${pair.id}`,
+              );
+            }
             if (location.pathname !== "/") {
               navigate("/");
             }

@@ -58,7 +58,7 @@ A full-featured web application for viewing and managing Viofo and BlackVue dash
 ### UI/UX Features
 
 - **Dark/Light mode** with system preference detection
-- **Deep linking** to specific videos via URL hash
+- **Deep linking** to specific videos via URL hash, optionally at a moment (`#<id>&t=<seconds>`)
 - **Auto-scroll** to selected items in sidebar
 - **Grouped timeline view** by date
 - **Search and filter** by location or date
@@ -170,6 +170,12 @@ A full-featured web application for viewing and managing Viofo and BlackVue dash
 - `SESSION_SECRET` - Session encryption key (generate random string)
 - `FRONTEND_URL` - Optional frontend URL for post-login redirects when the UI is hosted separately. If omitted in production or bundled-server mode, the server uses the public origin from `AUTHENTIK_REDIRECT_URI` (or the proxy-aware request origin). Split development mode defaults to `http://localhost:5173`.
 
+#### Integration API (Optional)
+
+- `API_TOKEN` - Bearer token (at least 32 characters, e.g. `openssl rand -hex 32`) for the read-only
+  [integration API](#integration-api) that other apps such as IWasThere use to show where you have footage.
+  Several tokens may be given, separated by commas. Without it the integration API answers 404.
+
 #### Performance & Storage
 
 - `INDEX_CONCURRENCY` - Parallel indexing operations (default: `2`)
@@ -223,6 +229,44 @@ A full-featured web application for viewing and managing Viofo and BlackVue dash
 - `GET /api/shares/:tokenId/download` - Download shared clip
 - `GET /api/shares/video/:videoId` - List share tokens for video
 - `DELETE /api/shares/:tokenId` - Delete share token
+
+### Integration API
+
+For other apps, such as [IWasThere](https://github.com/GNimrodG/IWasThere), that show on their own map and timeline
+when there is dashcam footage. It is off until `API_TOKEN` is set, and every request needs
+`Authorization: Bearer <API_TOKEN>`, whether or not `AUTH_ENABLED` is on. It only tells which recordings cover a
+stretch of time: never the videos, their GPS tracks or anything else.
+
+- `GET /api/integration/status` - Checks the token: `{ "ok": true, "recordings": 1234 }`
+- `GET /api/integration/recordings?from=<ISO time>&to=<ISO time>` - The recordings overlapping that stretch (at most
+  400 days, at most 5000 recordings), oldest first:
+
+  ```json
+  {
+    "recordings": [
+      {
+        "id": "2026_1214_101500",
+        "startTime": "2026-12-14T08:15:00.000Z",
+        "endTime": "2026-12-14T08:18:00.000Z",
+        "durationSec": 180,
+        "startLocationName": "Budapest",
+        "endLocationName": "Budapest",
+        "important": false,
+        "channels": ["front", "rear"]
+      }
+    ]
+  }
+  ```
+
+Open a recording at a moment with `https://<viewer>/#<id>&t=<seconds>`; the link survives the sign-in redirect.
+
+#### Using it with IWasThere
+
+1. Set `API_TOKEN` here (keep it in the deployment's `.env`, not in the compose file) and restart.
+2. On IWasThere's server set `Dashcam__Url` (how it reaches this viewer, e.g. `http://192.168.1.10:3050`) and
+   `Dashcam__PublicUrl` (where browsers open it).
+3. In IWasThere, Settings → Dashcam, paste the token. Each day's map then marks the stretches of your path that have
+   footage; clicking one opens the recording here at that moment.
 
 ### System
 
