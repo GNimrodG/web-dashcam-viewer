@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Box from "@mui/joy/Box";
 import Typography from "@mui/joy/Typography";
 import IconButton from "@mui/joy/IconButton";
@@ -26,6 +26,7 @@ import Input from "@mui/joy/Input";
 import FormControl from "@mui/joy/FormControl";
 import FormLabel from "@mui/joy/FormLabel";
 import FormHelperText from "@mui/joy/FormHelperText";
+import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import WarningRoundedIcon from "@mui/icons-material/WarningRounded";
 import axios from "axios";
 import { createClipShareToken, type ClipFile } from "../api";
@@ -76,6 +77,82 @@ function getResolutionBadge(
 }
 
 type Clip = ClipFile;
+
+const previewMediaStyle: React.CSSProperties = {
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+  backgroundColor: "#000",
+};
+
+/** Shows only the thumbnail, and fetches the video once it's played. */
+function ClipPreview({ clip }: Readonly<{ clip: Clip }>) {
+  const [playing, setPlaying] = useState(false);
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // The play button is gone by now, so keep the keyboard focus on the player
+  useEffect(() => {
+    if (playing) videoRef.current?.focus({ preventScroll: true });
+  }, [playing]);
+
+  if (playing) {
+    return (
+      <AspectRatio ratio="16/9">
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+        <video
+          ref={videoRef}
+          src={clip.url}
+          controls
+          autoPlay
+          poster={clip.thumbnailUrl}
+          style={previewMediaStyle}
+        />
+      </AspectRatio>
+    );
+  }
+
+  return (
+    <AspectRatio ratio="16/9">
+      <Box
+        component="button"
+        type="button"
+        aria-label={`Play ${clip.filename}`}
+        onClick={() => setPlaying(true)}
+        sx={{
+          p: 0,
+          border: 0,
+          cursor: "pointer",
+          backgroundColor: "#000",
+          "&:hover .ClipPreview-play": { backgroundColor: "rgba(0 0 0 / 0.8)" },
+        }}>
+        {!thumbnailFailed && (
+          <img
+            src={clip.thumbnailUrl}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => setThumbnailFailed(true)}
+            style={previewMediaStyle}
+          />
+        )}
+        <Box
+          className="ClipPreview-play"
+          sx={{
+            position: "absolute",
+            display: "flex",
+            p: 1,
+            borderRadius: "50%",
+            color: "#fff",
+            backgroundColor: "rgba(0 0 0 / 0.55)",
+            transition: "background-color 0.15s",
+          }}>
+          <PlayArrowRoundedIcon sx={{ fontSize: 36, color: "inherit" }} />
+        </Box>
+      </Box>
+    </AspectRatio>
+  );
+}
 
 export default function ClipsPage() {
   const [clips, setClips] = useState<Clip[]>([]);
@@ -292,21 +369,7 @@ export default function ClipsPage() {
           {clips.map((clip) => (
             <Card key={clip.filename} variant="outlined">
               <CardOverflow>
-                <AspectRatio ratio="16/9">
-                  {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-                  <video
-                    src={clip.url}
-                    controls
-                    preload="metadata"
-                    poster={clip.thumbnailUrl}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "contain",
-                      backgroundColor: "#000",
-                    }}
-                  />
-                </AspectRatio>
+                <ClipPreview clip={clip} />
               </CardOverflow>
               <CardContent>
                 <Typography level="title-sm" noWrap title={clip.filename}>

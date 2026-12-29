@@ -34,7 +34,10 @@ import {
 import { generateGPX } from "../services/gpx.js";
 import { saveRecordedGpxTrack } from "../services/gps.js";
 import { ensureThumbnail, getThumbnailPath } from "../services/thumbnail.js";
-import { ffprobe } from "../services/ffprobe.js";
+import {
+  getClipVideoInfo,
+  type ClipVideoInfo,
+} from "../services/clip-probe.js";
 import { addHlsRoutes, sharedSegmentStore } from "../services/hls.js";
 import {
   buildClipMetadata,
@@ -58,6 +61,7 @@ import {
 } from "../services/gps-map.js";
 import {
   createVideoPoi,
+  deleteClipProbe,
   deleteVideoPoi,
   getAllVideoPois,
   getManualPoiLabels,
@@ -71,6 +75,7 @@ import {
   getRecordingTimeZone,
   getRecordingTimeZones,
   deleteRecordingStartTime,
+  renameClipProbe,
   setRecordingStartTime,
   setRecordingTimeZone,
 } from "../db/database.js";
@@ -409,42 +414,21 @@ router.get("/clips", async (_req, res) => {
           const sourcePair = videoId ? getVideoPairById(videoId) : undefined;
 
           // Get video metadata (duration and resolution)
-          let duration: number | undefined;
-          let width: number | undefined;
-          let height: number | undefined;
+          let videoInfo: ClipVideoInfo = {};
           try {
-            const probe = await ffprobe(filePath);
-            duration = Number.parseFloat(probe.format.duration);
-            if (!Number.isFinite(duration)) duration = undefined;
-
-            const videoStream = probe.streams.find(
-              (s: any) => s.codec_type === "video",
-            );
-            if (videoStream) {
-              width = Number(videoStream.width);
-              height = Number(videoStream.height);
-              if (!Number.isFinite(width)) width = undefined;
-              if (!Number.isFinite(height)) height = undefined;
-            }
+            videoInfo = await getClipVideoInfo(filePath, filename, stats);
           } catch (err) {
             console.warn(`Failed to probe ${filename}:`, err);
           }
 
-          // Generate thumbnail in background (don't wait for it)
+          // The thumbnail is generated when its URL is first requested
           const encodedFilename = encodeURIComponent(filename);
-          let thumbnailUrl = `/api/videos/clips/${encodedFilename}/thumbnail`;
-          ensureThumbnail(filePath, filename, clipsDir).catch((err) => {
-            console.warn(`Thumbnail generation failed for ${filename}:`, err);
-          });
-
           return {
             filename,
             url: `/api/videos/clips/${encodedFilename}`,
-            thumbnailUrl,
+            thumbnailUrl: `/api/videos/clips/${encodedFilename}/thumbnail`,
             size: stats.size,
-            duration,
-            width,
-            height,
+            ...videoInfo,
             createdAt: stats.birthtime.toISOString(),
             videoId,
             clipStartTime: clipMetadata?.clipStartTime,
@@ -560,6 +544,7 @@ router.patch("/clips/:filename", (req, res) => {
     if (fs.existsSync(oldMetadataPath)) {
       fs.renameSync(oldMetadataPath, getClipMetadataPath(newPath));
     }
+    renameClipProbe(oldFilename, newFilename);
 
     res.json({ success: true, message: "Clip renamed", newFilename });
   } catch (err: any) {
@@ -595,6 +580,7 @@ router.delete("/clips/:filename", (req, res) => {
     }
     const metadataPath = getClipMetadataPath(filePath);
     if (fs.existsSync(metadataPath)) fs.unlinkSync(metadataPath);
+    deleteClipProbe(filename);
 
     res.json({ success: true, message: "Clip deleted" });
   } catch (err: any) {

@@ -36,6 +36,15 @@ export interface RecordingAudioScan {
   scannedAt: number;
 }
 
+export interface ClipProbe {
+  filename: string;
+  size: number;
+  mtimeMs: number;
+  duration?: number;
+  width?: number;
+  height?: number;
+}
+
 export interface RecordingOverlayMetadata {
   videoId: string;
   cameraType?: string;
@@ -189,6 +198,17 @@ export function initDatabase(mediaDir: string) {
     CREATE TABLE IF NOT EXISTS recording_start_times (
       video_id TEXT PRIMARY KEY,
       start_time TEXT NOT NULL
+    )
+  `);
+
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS clip_probes (
+      filename TEXT PRIMARY KEY,
+      size INTEGER NOT NULL,
+      mtime_ms REAL NOT NULL,
+      duration REAL,
+      width INTEGER,
+      height INTEGER
     )
   `);
 
@@ -808,6 +828,49 @@ export function deleteVideoPoi(videoId: string, poiId: string): boolean {
     .prepare("DELETE FROM video_pois WHERE id = ? AND video_id = ?")
     .run(poiId, videoId);
   return result.changes > 0;
+}
+
+export function getClipProbe(filename: string): ClipProbe | undefined {
+  const row = db
+    .prepare(
+      `SELECT filename, size, mtime_ms as mtimeMs, duration, width, height
+       FROM clip_probes WHERE filename = ?`,
+    )
+    .get(filename) as
+    | { [Key in keyof ClipProbe]-?: ClipProbe[Key] | null }
+    | undefined;
+  if (!row) return undefined;
+  return {
+    ...(row as ClipProbe),
+    duration: row.duration ?? undefined,
+    width: row.width ?? undefined,
+    height: row.height ?? undefined,
+  };
+}
+
+export function upsertClipProbe(probe: ClipProbe): void {
+  db.prepare(
+    `INSERT OR REPLACE INTO clip_probes
+     (filename, size, mtime_ms, duration, width, height)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(
+    probe.filename,
+    probe.size,
+    probe.mtimeMs,
+    probe.duration ?? null,
+    probe.width ?? null,
+    probe.height ?? null,
+  );
+}
+
+export function renameClipProbe(filename: string, newFilename: string): void {
+  db.prepare(
+    "UPDATE OR REPLACE clip_probes SET filename = ? WHERE filename = ?",
+  ).run(newFilename, filename);
+}
+
+export function deleteClipProbe(filename: string): void {
+  db.prepare("DELETE FROM clip_probes WHERE filename = ?").run(filename);
 }
 
 export function closeDatabase(): void {

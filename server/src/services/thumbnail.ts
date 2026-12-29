@@ -2,7 +2,12 @@ import { execa } from "execa";
 import { processManager } from "../utils/process-manager.js";
 import path from "node:path";
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
+import { createLimiter } from "../utils/limit.js";
 import { ffprobe } from "./ffprobe.js";
+
+const limitThumbnails = createLimiter(2);
+const pendingThumbnails = new Map<string, Promise<void>>();
 
 export async function generateThumbnail(
   videoPath: string,
@@ -26,6 +31,9 @@ export async function generateThumbnail(
     fs.mkdirSync(outputDir, { recursive: true });
   }
 
+  // Written under a temporary name, so a half-written image is never served
+  const temporaryPath = path.join(outputDir, `${randomUUID()}.jpg`);
+
   // Generate thumbnail using ffmpeg
   const proc = execa("ffmpeg", [
     "-ss",
@@ -39,11 +47,17 @@ export async function generateThumbnail(
     "-q:v",
     "2", // High quality
     "-y", // Overwrite output file
-    outputPath,
+    temporaryPath,
   ]);
 
   processManager.register(proc);
-  await proc;
+  try {
+    await proc;
+    fs.renameSync(temporaryPath, outputPath);
+  } catch (err) {
+    fs.rmSync(temporaryPath, { force: true });
+    throw err;
+  }
 }
 
 export function getThumbnailPath(
@@ -63,8 +77,15 @@ export async function ensureThumbnail(
 
   // Generate thumbnail if it doesn't exist
   if (!fs.existsSync(thumbnailPath)) {
+    let pending = pendingThumbnails.get(thumbnailPath);
+    if (!pending) {
+      pending = limitThumbnails(() =>
+        generateThumbnail(videoPath, thumbnailPath),
+      ).finally(() => pendingThumbnails.delete(thumbnailPath));
+      pendingThumbnails.set(thumbnailPath, pending);
+    }
     try {
-      await generateThumbnail(videoPath, thumbnailPath);
+      await pending;
     } catch (err) {
       console.error(`Failed to generate thumbnail for ${videoFilename}:`, err);
       throw err;
